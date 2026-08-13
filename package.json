@@ -1,0 +1,36 @@
+{
+  "name": "proofmark-local-ai-image-detector",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "A private, browser-native AI image detector for Chrome.",
+  "license": "MIT",
+  "scripts": {
+    "model:download": "node scripts/download-model.mjs",
+    "model:verify": "node scripts/verify-model.mjs",
+    "dev": "vite",
+    "build": "npm run model:verify && vite build",
+    "build:fresh": "npm run model:download && npm run build",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:e2e": "node scripts/e2e-extension.mjs",
+    "test:policy": "node scripts/check-policy.mjs",
+    "benchmark": "node scripts/benchmark-folder.mjs",
+    "benchmark:prepare-cifake": "node scripts/prepare-cifake-sample.mjs",
+    "benchmark:prepare-tiny-genimage": "node scripts/prepare-tiny-genimage-sample.mjs",
+    "benchmark:audit-holdout": "node scripts/audit-holdout.mjs",
+    "check": "npm test && npm run test:policy && npm run build",
+    "package": "npm run check && node scripts/package-extension.mjs"
+  },
+  "dependencies": {
+    "@huggingface/transformers": "^3.7.3"
+  },
+  "devDependencies": {
+    "@crxjs/vite-plugin": "^2.2.1",
+    "hyparquet": "^1.28.1",
+    "playwright-core": "^1.62.1",
+    "sharp": "^0.35.3",
+    "vite": "^7.1.2",
+    "vitest": "^3.2.4"
+  }
+}

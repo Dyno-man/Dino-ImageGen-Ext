@@ -1,0 +1,11 @@
+node_modules/
+dist/
+artifacts/
+benchmark/
+coverage/
+.DS_Store
+public/wasm/
+*.zip
+*.log
+__pycache__/
+*.pyc
