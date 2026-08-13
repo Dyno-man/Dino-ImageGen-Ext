@@ -4,6 +4,8 @@ Proofmark is a Manifest V3 Chrome extension that automatically checks webpage im
 
 The visible result is intentionally simple: every analyzed image receives an **AI probability** badge. At the bounty's required default threshold, scores of **65% or more** are labeled “Likely AI” and blurred. The popup can switch the treatment to **hide** or **label only** immediately. Opening a badge shows the visual-model score, embedded generator traces, provenance records, watermark markers, image format, dimensions, runtime, elapsed time, and a reveal/reapply control.
 
+On the untouched 1,749-image final set, the production JavaScript path reached **94.6% balanced accuracy** on originals and **91.4%** after web-style degradation. Mean local inference was **136–143 ms per image** on the benchmark Mac CPU. Full per-generator results, uncertainty, and leakage checks are in [`BENCHMARK.md`](./BENCHMARK.md).
+
 ## How it works
 
 1. A content script observes ordinary webpage `<img>` elements as they enter view.
@@ -22,8 +24,8 @@ The visible result is intentionally simple: every analyzed image receives an **A
 ## Reproducible build
 
 ```bash
-git clone <repository-url>
-cd proofmark
+git clone https://github.com/Dyno-man/Dino-ImageGen-Ext.git
+cd Dino-ImageGen-Ext
 npm ci
 npm run build:fresh
 ```
