@@ -64,7 +64,7 @@ try {
   await setup.goto(`chrome-extension://${extensionId}/src/options/options.html`);
   await setup.getByRole('button', { name: 'Run local readiness check' }).click();
   try {
-    await setup.getByText(/Ready · WebAssembly/).waitFor({ timeout: 60_000 });
+    await setup.getByText(/Ready · (?:WebAssembly|WebGPU|WebNN)/).waitFor({ timeout: 60_000 });
   } catch (error) {
     console.error(`Readiness UI: ${await setup.locator('#model-status').innerText().catch(() => 'missing')}`);
     console.error(setupLogs.join('\n'));
@@ -95,6 +95,7 @@ try {
   if (await markedImage.getAttribute('data-proofmark-treatment') !== 'blur') {
     throw new Error('Expected the likely-AI fixture to be blurred by default.');
   }
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('img[alt="Abstract generated landscape fixture"]')).filter.includes('blur(18px)'));
   const filter = await markedImage.evaluate((image) => getComputedStyle(image).filter);
   if (!filter.includes('blur(18px)')) throw new Error(`Expected a local blur filter; received ${filter}.`);
   console.log('✓ likely-AI image blurred automatically at the fixed threshold');
@@ -117,6 +118,36 @@ try {
   }
   console.log('✓ hide mode removes likely-AI imagery from view');
   await setup.locator('#ai-image-action').selectOption('blur');
+
+  await setup.locator('#max-images').selectOption('20');
+  await setup.waitForTimeout(250);
+  const feed = await context.newPage();
+  await feed.goto(`http://127.0.0.1:${port}/feed.html`);
+  const feedTimings = [];
+  const feedBatchSizes = [];
+  for (let batchStart = 1; batchStart <= 24; batchStart += 4) {
+    const batch = Array.from({ length: 4 }, (_, offset) => batchStart + offset);
+    for (const index of batch) {
+      await feed.getByAltText(`Generated feed fixture ${index}`, { exact: true }).scrollIntoViewIfNeeded();
+    }
+    for (const index of batch) {
+      await feed.waitForFunction((alt) => document.querySelector(`img[alt="${alt}"]`)?.dataset.proofmarkTreatment === 'blur', `Generated feed fixture ${index}`, { timeout: 60_000 });
+    }
+    const newestBadge = feed.locator('.proofmark-badge--ai').last();
+    await newestBadge.evaluate((badge) => badge.click());
+    const timingText = await feed.locator('.proofmark-detail__meta').innerText();
+    const timing = Number(timingText.match(/\b(\d+) ms\/image\b/)?.[1]);
+    const batchSize = Number(timingText.match(/batch (\d+)/)?.[1]);
+    if (Number.isFinite(timing) && batchStart > 4) feedTimings.push(timing);
+    if (Number.isFinite(batchSize) && batchStart > 4) feedBatchSizes.push(batchSize);
+  }
+  const retainedBadgeCount = await feed.locator('.proofmark-badge').count();
+  if (retainedBadgeCount > 20) throw new Error(`Rolling feed retained ${retainedBadgeCount} badges despite a 20-image window.`);
+  if (await feed.getByAltText('Generated feed fixture 1', { exact: true }).getAttribute('data-proofmark-treatment') !== 'blur') {
+    throw new Error('Evicting an old badge also removed its image treatment.');
+  }
+  const meanFeedTiming = feedTimings.reduce((sum, timing) => sum + timing, 0) / feedTimings.length;
+  console.log(`✓ infinite feed continues past its 20-image rolling memory window (${meanFeedTiming.toFixed(1)} ms/image throughput after warmup; batches ${feedBatchSizes.join(',')})`);
 } finally {
   if (context) await context.close();
   await new Promise((resolveClosed) => server.close(resolveClosed));

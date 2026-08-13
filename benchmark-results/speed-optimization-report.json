@@ -1,0 +1,70 @@
+{
+  "branch": "codex/speed-50ms",
+  "target": {
+    "chromiumEndToEndMeanMsPerImage": 50,
+    "maintainReleasedAccuracy": true
+  },
+  "releasedModel": {
+    "architecture": "ViT-S/16, 12 layers, 384px, Q8 WebAssembly",
+    "sealedCleanBalancedAccuracy": 0.946,
+    "sealedWebBalancedAccuracy": 0.914,
+    "initialBrowserMeanMsPerImage": 389,
+    "restoredFinalBrowserMeanMsPerImage": 344.6,
+    "nativeNodeMeanMsPerImage": 79.7
+  },
+  "candidates": [
+    {
+      "name": "full ViT FP32 WebGPU",
+      "browserMeanMsPerImage": 172,
+      "accepted": false,
+      "reason": "Latency above target"
+    },
+    {
+      "name": "full ViT INT4 WebGPU",
+      "browserMeanMsPerImage": 1046.6,
+      "accepted": false,
+      "reason": "MatMulNBits WebGPU path is slower on tested Chromium"
+    },
+    {
+      "name": "ViT 224px FP32 WebGPU",
+      "browserMeanMsPerImage": 92.6,
+      "cleanBalancedAccuracy": 0.752,
+      "accepted": false,
+      "reason": "Accuracy and latency below gates"
+    },
+    {
+      "name": "MobileNetV3-S 224px FP32 WebGPU",
+      "browserMeanMsPerImage": 38.6,
+      "developmentBalancedAccuracy": 0.7204,
+      "accepted": false,
+      "reason": "Speed passes; accuracy fails"
+    },
+    {
+      "name": "3-layer forensic ViT 384px FP32 WebGPU",
+      "browserSerialMsPerImage": 75.4,
+      "browserTwoImageBatchMsPerImage": 67.4,
+      "developmentBalancedAccuracy": 0.9008,
+      "developmentAiRecall": 0.8975,
+      "developmentRealRecall": 0.904,
+      "accepted": false,
+      "reason": "Strongest joint candidate, but latency above target and accuracy below release"
+    },
+    {
+      "name": "2-layer forensic ViT 384px FP32 WebGPU",
+      "browserTwoImageBatchMsPerImage": 65,
+      "developmentBalancedAccuracy": 0.8271,
+      "developmentAiRecall": 0.7694,
+      "developmentRealRecall": 0.8848,
+      "accepted": false,
+      "reason": "Latency, AI recall, and real recall fail"
+    },
+    {
+      "name": "1-layer forensic ViT 384px",
+      "developmentBalancedAccuracy": 0.6958,
+      "accepted": false,
+      "reason": "Accuracy fails before browser promotion"
+    }
+  ],
+  "jointTargetMet": false,
+  "productionDecision": "Retain the released Q8 WebAssembly model; no accuracy regression is shipped."
+}

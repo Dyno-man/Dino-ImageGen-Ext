@@ -16,6 +16,7 @@
     "test:e2e": "node scripts/e2e-extension.mjs",
     "test:policy": "node scripts/check-policy.mjs",
     "benchmark": "node scripts/benchmark-folder.mjs",
+    "benchmark:latency": "node scripts/benchmark-latency.mjs",
     "benchmark:prepare-cifake": "node scripts/prepare-cifake-sample.mjs",
     "benchmark:prepare-tiny-genimage": "node scripts/prepare-tiny-genimage-sample.mjs",
     "benchmark:audit-holdout": "node scripts/audit-holdout.mjs",

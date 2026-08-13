@@ -18,7 +18,7 @@ for (const relativePath of MODEL_FILES) {
   }
 }
 
-const weights = fileURLToPath(new URL(`${MODEL_ID}/onnx/model_quantized.onnx`, MODEL_ROOT));
+const weights = fileURLToPath(new URL(`${MODEL_ID}/onnx/model.onnx`, MODEL_ROOT));
 const digest = createHash('sha256');
 for await (const chunk of createReadStream(weights)) {
   digest.update(chunk);

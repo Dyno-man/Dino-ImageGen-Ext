@@ -4,9 +4,9 @@ export const MODEL_REVISION = '6076002bf0d9dd37537f965ee2f06f826c333b61';
 export const MODEL_FILES = [
   'config.json',
   'preprocessor_config.json',
-  'onnx/model_quantized.onnx'
+  'onnx/model.onnx'
 ];
-export const MODEL_WEIGHT_SHA256 = 'ed17ceb332bef84d0adcc2fa537eef85ed3ac6fb32c30393c326321fbbe54683';
+export const MODEL_WEIGHT_SHA256 = '8987fb30001a8d3f687c4e02957cb058e3a1ae5e7b7d570f51db1a4ad028aab4';
 
 export const MODEL_ROOT = new URL('../public/models/', import.meta.url);
 export const RUNTIME_FILES = [

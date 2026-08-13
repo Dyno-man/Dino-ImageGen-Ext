@@ -39,6 +39,7 @@ def parse_args():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--cache", type=Path, required=True)
     parser.add_argument("--seed", type=int, default=323)
+    parser.add_argument("--depth", type=int, default=12)
     return parser.parse_args()
 
 
@@ -273,7 +274,7 @@ def fit_mlp_candidates(train_x, train_y, train_domains, cal_x, cal_y, cal_domain
     return best, results
 
 
-def export_model(checkpoint, head, output):
+def export_model(checkpoint, head, output, depth):
     import timm
 
     class ViTClassifier(nn.Module):
@@ -288,6 +289,7 @@ def export_model(checkpoint, head, output):
     model = ViTClassifier().eval()
     state = load_file(checkpoint)
     model.load_state_dict(state, strict=True)
+    model.vit.blocks = model.vit.blocks[:depth]
     model.vit.head = head.eval()
     output.mkdir(parents=True, exist_ok=True)
     onnx_dir = output / "onnx"
@@ -330,12 +332,13 @@ def main():
     state = load_file(args.checkpoint)
     best, candidates = fit_mlp_candidates(*train, *calibration, development, args.seed)
     _, head, selected = best
-    quantized = export_model(args.checkpoint, head, args.output)
+    quantized = export_model(args.checkpoint, head, args.output, args.depth)
     source_model = args.onnx.parent.parent
     for name in ("config.json", "preprocessor_config.json"):
         shutil.copy2(source_model / name, args.output / name)
     report = {
         "seed": args.seed,
+        "transformerDepth": args.depth,
         "trainingImages": len(samples(args.train)) + sum(len(samples(root)) for root in args.train_extra) + sum(len(samples(root)) for root in args.train_robust),
         "trainingFeatureRows": len(train[0]),
         "calibrationImages": len(calibration[0]),

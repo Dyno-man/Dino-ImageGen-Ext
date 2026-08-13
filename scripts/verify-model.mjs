@@ -21,7 +21,7 @@ if (missing.length) {
   process.exit(1);
 }
 
-const modelWeight = fileURLToPath(new URL(`${MODEL_ID}/onnx/model_quantized.onnx`, MODEL_ROOT));
+const modelWeight = fileURLToPath(new URL(`${MODEL_ID}/onnx/model.onnx`, MODEL_ROOT));
 const digest = createHash('sha256');
 for await (const chunk of createReadStream(modelWeight)) digest.update(chunk);
 const actualDigest = digest.digest('hex');

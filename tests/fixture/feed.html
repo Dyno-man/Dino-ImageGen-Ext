@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Proofmark rolling feed fixture</title>
+    <style>
+      body { margin: 0; padding: 24px; background: #eef2f7; font-family: system-ui, sans-serif; }
+      main { width: min(620px, 100%); margin: auto; }
+      figure { margin: 0 0 28px; padding: 12px; background: white; border-radius: 16px; }
+      img { display: block; width: 100%; height: auto; border-radius: 10px; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Rolling feed stress fixture</h1>
+      <script>
+        for (let index = 1; index <= 24; index += 1) {
+          document.write(`<figure><img src="./generator-marked.png?feed=${index}" alt="Generated feed fixture ${index}"></figure>`);
+        }
+      </script>
+    </main>
+  </body>
+</html>

@@ -13,9 +13,15 @@ const pageState = {
 
 const records = new Map();
 const observed = new WeakSet();
+const pendingImages = [];
+let queuedImages = new WeakSet();
 let settings = await getSettings();
 let requestSequence = 0;
 let updateFrame;
+let activeAnalyses = 0;
+let scanGeneration = 0;
+
+const MAX_CONCURRENT_ANALYSES = 1;
 
 const overlayLayer = document.createElement('div');
 overlayLayer.id = 'proofmark-overlay-layer';
@@ -55,12 +61,15 @@ document.addEventListener('visibilitychange', schedulePositions);
 chrome.storage.onChanged.addListener(async (changes, area) => {
   if (area !== 'local' || !changes.settings) return;
   settings = await getSettings();
+  clearAllMediaTreatments();
   if (!settings.enabled) {
     hideAllOverlays();
   } else {
     renderAllResults();
     discoverImages(document);
+    for (const image of document.images) queueImage(image);
   }
+  trimRecordWindow();
 });
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
@@ -87,26 +96,91 @@ function handleIntersections(entries) {
   for (const entry of entries) {
     if (!entry.isIntersecting || !(entry.target instanceof HTMLImageElement)) continue;
     const image = entry.target;
-    if (isAnalyzable(image)) analyze(image);
+    queueImage(image);
   }
 }
 
 function isAnalyzable(image) {
   if (!settings.enabled || records.has(image)) return false;
   if (!image.complete || !image.currentSrc) {
-    image.addEventListener('load', () => isAnalyzable(image) && analyze(image), { once: true });
+    image.addEventListener('load', () => queueImage(image), { once: true });
     return false;
   }
   const width = image.naturalWidth || image.width;
   const height = image.naturalHeight || image.height;
   if (Math.min(width, height) < settings.minimumDimension) return false;
   if (width * height < settings.minimumDimension ** 2) return false;
-  if (records.size >= settings.maxImagesPerPage) return false;
   const rect = image.getBoundingClientRect();
   return rect.width >= 48 && rect.height >= 48;
 }
 
-async function analyze(image) {
+function queueImage(image) {
+  if (!isAnalyzable(image) || queuedImages.has(image)) return;
+  const pendingLimit = Math.max(8, settings.maxImagesPerPage);
+  if (pendingImages.length >= pendingLimit) {
+    const discarded = pendingImages.shift();
+    queuedImages.delete(discarded.image);
+  }
+  queuedImages.add(image);
+  pendingImages.push({ image, generation: scanGeneration });
+  drainAnalysisQueue();
+}
+
+function drainAnalysisQueue() {
+  while (activeAnalyses < MAX_CONCURRENT_ANALYSES && pendingImages.length) {
+    const next = pendingImages.shift();
+    queuedImages.delete(next.image);
+    if (next.generation !== scanGeneration || !next.image.isConnected || !isAnalyzable(next.image)) continue;
+    if (!makeRoomForRecord()) {
+      queuedImages.add(next.image);
+      pendingImages.unshift(next);
+      return;
+    }
+    activeAnalyses += 1;
+    analyze(next.image, next.generation).finally(() => {
+      activeAnalyses -= 1;
+      drainAnalysisQueue();
+    });
+  }
+}
+
+function makeRoomForRecord() {
+  while (records.size >= settings.maxImagesPerPage) {
+    const candidate = findEvictionCandidate();
+    if (!candidate) return false;
+    evictRecord(candidate);
+  }
+  return true;
+}
+
+function trimRecordWindow() {
+  while (records.size > settings.maxImagesPerPage) {
+    const candidate = findEvictionCandidate();
+    if (!candidate) break;
+    evictRecord(candidate);
+  }
+  drainAnalysisQueue();
+}
+
+function findEvictionCandidate() {
+  let fallback;
+  for (const record of records.values()) {
+    if (record.status === 'analyzing') continue;
+    fallback ||= record;
+    const rect = record.image.getBoundingClientRect();
+    const outsideScanArea = rect.bottom < -180 || rect.top > innerHeight + 180 || rect.right < 0 || rect.left > innerWidth;
+    if (!record.image.isConnected || outsideScanArea) return record;
+  }
+  return fallback;
+}
+
+function evictRecord(record) {
+  if (detailPanel.dataset.anchor === record.id) detailPanel.hidden = true;
+  record.badge.remove();
+  records.delete(record.image);
+}
+
+async function analyze(image, generation) {
   const id = `pm-${Date.now().toString(36)}-${(++requestSequence).toString(36)}`;
   const record = {
     id,
@@ -135,6 +209,7 @@ async function analyze(image) {
       }
     });
     if (!result?.ok) throw new Error(result?.error || 'The image could not be analyzed.');
+    if (generation !== scanGeneration || records.get(image) !== record) return;
     record.status = 'complete';
     record.result = result;
     pageState.scanned += 1;
@@ -142,8 +217,10 @@ async function analyze(image) {
     else pageState.realCount += 1;
     pageState.results.push(toPublicResult(record));
     pageState.results = pageState.results.slice(-50);
-    renderRecord(record);
+    if (settings.enabled) renderRecord(record);
+    else record.badge.style.display = 'none';
   } catch (error) {
+    if (generation !== scanGeneration || records.get(image) !== record) return;
     record.status = 'error';
     record.error = error instanceof Error ? error.message : String(error);
     pageState.errors += 1;
@@ -260,7 +337,7 @@ function showDetails(record) {
     <div class="proofmark-detail__legend"><span>Real</span><span>${Math.round(settings.threshold * 100)}% threshold</span><span>AI</span></div>
     <ul class="proofmark-detail__evidence">${evidence}</ul>
     ${treatmentButton}
-    <p class="proofmark-detail__meta">${result.dimensions.width}×${result.dimensions.height} · ${escapeHtml(result.format.toUpperCase())} · ${result.elapsedMs} ms · ${escapeHtml(result.backend)}</p>
+    <p class="proofmark-detail__meta">${result.dimensions.width}×${result.dimensions.height} · ${escapeHtml(result.format.toUpperCase())} · ${result.elapsedMs} ms wall · ${result.averageBatchMs ?? result.elapsedMs} ms/image · batch ${result.batchSize ?? 1} · ${escapeHtml(result.backend)}</p>
     <p class="proofmark-detail__privacy">Pixels stayed in this browser. Scores are signals, not proof.</p>
   `;
   detailPanel.hidden = false;
@@ -295,30 +372,34 @@ function captureImage(image) {
 }
 
 function resetImage(image) {
+  clearMediaTreatment(image);
   const record = records.get(image);
   if (record) {
-    clearMediaTreatment(record.image);
     record.badge.remove();
     records.delete(image);
   }
   intersectionObserver.observe(image);
+  queueImage(image);
 }
 
 function rescanPage() {
+  scanGeneration += 1;
+  pendingImages.length = 0;
+  queuedImages = new WeakSet();
+  clearAllMediaTreatments();
   for (const record of records.values()) {
-    clearMediaTreatment(record.image);
     record.badge.remove();
   }
   records.clear();
   Object.assign(pageState, { status: 'idle', scanned: 0, aiCount: 0, realCount: 0, errors: 0, results: [] });
   discoverImages(document);
-  for (const image of document.images) if (isAnalyzable(image)) analyze(image);
+  for (const image of document.images) queueImage(image);
 }
 
 function hideAllOverlays() {
+  clearAllMediaTreatments();
   for (const record of records.values()) {
     record.badge.style.display = 'none';
-    clearMediaTreatment(record.image);
   }
   detailPanel.hidden = true;
 }
@@ -334,6 +415,10 @@ function applyMediaTreatment(record) {
 
 function clearMediaTreatment(image) {
   delete image.dataset.proofmarkTreatment;
+}
+
+function clearAllMediaTreatments() {
+  for (const image of document.querySelectorAll('img[data-proofmark-treatment]')) clearMediaTreatment(image);
 }
 
 function toPublicResult(record) {

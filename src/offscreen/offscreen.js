@@ -9,11 +9,12 @@ env.backends.onnx.wasm.wasmPaths = chrome.runtime.getURL('wasm/');
 env.backends.onnx.wasm.numThreads = Math.min(4, navigator.hardwareConcurrency || 1);
 
 let detectorPromise;
-let modelState = { state: 'cold', backend: 'WebAssembly', error: null };
+let modelState = { state: 'cold', backend: 'WebGPU', error: null };
+let analysisQueue = Promise.resolve();
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message.type === MESSAGE.OFFSCREEN_ANALYZE) {
-    analyzeImage(message.payload).then(sendResponse).catch((error) => {
+    enqueueAnalysis(message.payload).then(sendResponse).catch((error) => {
       sendResponse({ ok: false, error: humanizeError(error) });
     });
     return true;
@@ -29,21 +30,27 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   }
 });
 
+function enqueueAnalysis(payload) {
+  const task = analysisQueue.then(() => analyzeImage(payload));
+  analysisQueue = task.catch(() => undefined);
+  return task;
+}
+
 async function getDetector() {
   if (!detectorPromise) {
-    modelState = { state: 'loading', backend: 'WebAssembly', error: null };
+    modelState = { state: 'loading', backend: 'WebGPU', error: null };
     detectorPromise = Promise.all([
       AutoImageProcessor.from_pretrained(MODEL.id),
       AutoModelForImageClassification.from_pretrained(MODEL.id, {
         dtype: MODEL.dtype,
-        device: 'wasm'
+        device: 'webgpu'
       })
     ]).then(([processor, model]) => {
-      modelState = { state: 'ready', backend: 'WebAssembly', error: null };
+      modelState = { state: 'ready', backend: 'WebGPU', error: null };
       return { processor, model };
     }).catch((error) => {
       detectorPromise = undefined;
-      modelState = { state: 'error', backend: 'WebAssembly', error: humanizeError(error) };
+      modelState = { state: 'error', backend: 'WebGPU', error: humanizeError(error) };
       throw error;
     });
   }
@@ -57,18 +64,22 @@ async function analyzeImage({ source, fallbackDataUrl, requestId }) {
   const mimeType = response.headers?.get?.('content-type') || guessMimeType(source);
   const blob = new Blob([buffer], { type: mimeType });
   const rawImage = await RawImage.fromBlob(blob);
+  const decodedAt = performance.now();
   const { processor, model } = await getDetector();
-  const output = await model(await processor(rawImage));
-  const modelAiScore = sigmoid(Number(output.logits.data[0]));
+  const inputs = await processor(rawImage);
+  const preprocessedAt = performance.now();
+  const output = await model(inputs);
+  const inferredAt = performance.now();
   const encoded = inspectEncodedImage(buffer, mimeType);
   const pixel = computePixelSignals(await toImageData(blob));
-  const uncalibratedScore = fuseEvidence(modelAiScore, encoded, pixel);
+  const inspectedAt = performance.now();
+  const elapsedMs = Math.round(inspectedAt - startedAt);
+  const modelAiScore = sigmoid(Number(output.logits.data[0]));
   const score = calibrateDecisionScore(
-    uncalibratedScore,
+    fuseEvidence(modelAiScore, encoded, pixel),
     MODEL.calibration.rawThreshold,
     MODEL.calibration.displayThreshold
   );
-
   return {
     ok: true,
     requestId,
@@ -81,7 +92,15 @@ async function analyzeImage({ source, fallbackDataUrl, requestId }) {
     evidence: [...encoded.evidence, ...encoded.watermarks, ...encoded.provenance, ...pixel.signals],
     watermarks: encoded.watermarks,
     provenance: encoded.provenance,
-    elapsedMs: Math.round(performance.now() - startedAt)
+    elapsedMs,
+    averageBatchMs: elapsedMs,
+    batchSize: 1,
+    timings: {
+      fetchDecodeMs: Math.round(decodedAt - startedAt),
+      preprocessMs: Math.round(preprocessedAt - decodedAt),
+      modelMs: Math.round(inferredAt - preprocessedAt),
+      forensicsMs: Math.round(inspectedAt - inferredAt)
+    }
   };
 }
 

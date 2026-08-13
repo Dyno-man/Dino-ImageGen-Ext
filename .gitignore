@@ -9,3 +9,4 @@ public/wasm/
 *.log
 __pycache__/
 *.pyc
+.venv-speed/
